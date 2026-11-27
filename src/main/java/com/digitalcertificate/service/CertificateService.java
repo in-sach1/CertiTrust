@@ -113,7 +113,7 @@ public class CertificateService implements CertificateOperations, VerificationOp
     @Transactional
     public Certificate update(String certificateId, CertificateRequest req, Long actorId, String ip) {
         User actor = users.findById(actorId).orElseThrow(() -> new ResourceNotFoundException("User not found"));
-        Certificate c = getByCertificateId(certificateId);
+        Certificate c = getByCertificateIdForUpdate(certificateId);
         assertCanManage(c, actor);
         if (c.getStatus() == CertificateStatus.REVOKED) {
             throw new BusinessException("A revoked certificate cannot be modified.");
@@ -132,7 +132,7 @@ public class CertificateService implements CertificateOperations, VerificationOp
     @Transactional
     public void revoke(String certificateId, String reason, Long actorId, String ip) {
         User actor = users.findById(actorId).orElseThrow(() -> new ResourceNotFoundException("User not found"));
-        Certificate c = getByCertificateId(certificateId);
+        Certificate c = getByCertificateIdForUpdate(certificateId);
         assertCanManage(c, actor);
         if (c.getStatus() == CertificateStatus.REVOKED) {
             throw new BusinessException("This certificate is already revoked.");
@@ -234,8 +234,10 @@ public class CertificateService implements CertificateOperations, VerificationOp
                 result.setStatus(VerificationStatus.VERIFIED);
                 result.setCertificate(c);
             }
-            c.setVerificationCount(c.getVerificationCount() + 1);
-            certificates.save(c);
+            certificates.incrementVerificationCount(c.getCertificateId());
+            Certificate refreshed = certificates.findByCertificateId(c.getCertificateId()).orElse(c);
+            c = refreshed;
+            result.setCertificate(c);
         }
 
         VerificationLog log = new VerificationLog();
@@ -263,6 +265,15 @@ public class CertificateService implements CertificateOperations, VerificationOp
         return certificates.findByCertificateId(id).orElseThrow(() -> new CertificateNotFoundException(id));
     }
 
+    private Certificate getByCertificateIdForUpdate(String certificateId) {
+        if (!CertificateIdValidator.isValid(certificateId)) {
+            throw new InvalidCertificateIdException(certificateId);
+        }
+        String id = certificateId.trim().toUpperCase(Locale.ROOT);
+        return certificates.findByCertificateIdForUpdate(id)
+                .orElseThrow(() -> new CertificateNotFoundException(id));
+    }
+
     @Transactional(readOnly = true)
     public List<Revocation> revocationHistory(Certificate c) {
         return revocations.findByCertificateOrderByRevokedAtDesc(c);
@@ -287,7 +298,7 @@ public class CertificateService implements CertificateOperations, VerificationOp
     public Page<Certificate> search(Long issuerId, CertificateSearchCriteria c, int size) {
         String property = SORTABLE.contains(c.getSort()) ? c.getSort() : "createdAt";
         Sort.Direction direction = "asc".equalsIgnoreCase(c.getDir()) ? Sort.Direction.ASC : Sort.Direction.DESC;
-        Pageable pageable = PageRequest.of(c.getPage(), Math.min(Math.max(size, 1), 100),
+        Pageable pageable = PageRequest.of(Math.max(c.getPage(), 0), Math.min(Math.max(size, 1), 100),
                 Sort.by(direction, property).and(Sort.by(Sort.Direction.DESC, "id")));
         return certificates.findAll(
                 CertificateSpecs.build(issuerId, c.getQ(), c.getFilter(), c.getType(), c.getFrom(), c.getTo()), pageable);

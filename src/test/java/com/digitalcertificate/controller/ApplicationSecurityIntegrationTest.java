@@ -261,6 +261,15 @@ class ApplicationSecurityIntegrationTest {
     }
 
     @Test
+    void negativeApiPageNumberIsNormalizedToFirstPage() throws Exception {
+        mvc.perform(get("/api/certificates")
+                        .param("page", "-1")
+                        .with(httpBasic(issuer.getEmail(), "IssuerPass123")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+    }
+
+    @Test
     void adminCanCreateUsersAndUploadOnlyValidImagesWithCsrfProtection() throws Exception {
         MockHttpSession adminSession = login(ADMIN_EMAIL, ADMIN_PASSWORD);
 
